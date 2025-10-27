@@ -1,0 +1,24 @@
+; Minimal valid DNS zone file for test.org
+;
+$TTL 7200
+$ORIGIN test.org.
+
+@       IN      SOA     ns1.test.org. admin.test.org. (
+                        2024012801 ; Serial
+                        3600       ; Refresh
+                        1800       ; Retry
+                        604800     ; Expire
+                        300        ; Minimum
+                        )
+
+; Multiple NS records for redundancy (RFC 1912)
+@       IN      NS      ns1.test.org.
+@       IN      NS      ns2.test.org.
+@       IN      NS      ns3.test.org.
+
+ns1     IN      A       198.51.100.1
+ns2     IN      A       198.51.100.2
+ns3     IN      A       198.51.100.3
+
+@       IN      A       198.51.100.10
+www     IN      A       198.51.100.10

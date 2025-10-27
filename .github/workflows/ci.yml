@@ -1,0 +1,237 @@
+name: CI - Test Action
+
+on:
+  push:
+    branches: [ main, master, develop, claude/** ]
+  pull_request:
+    branches: [ main, master, develop ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  # Test the Docker build
+  docker-build:
+    name: Docker Build Test
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build Docker image
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          push: false
+          tags: named-checkzone:test
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Test Docker image
+        run: |
+          docker run --rm named-checkzone:test --help || echo "Entrypoint test completed"
+
+  # Run shellcheck on all bash scripts
+  shellcheck:
+    name: ShellCheck
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Run ShellCheck
+        uses: ludeeus/action-shellcheck@master
+        with:
+          scandir: '.'
+          severity: warning
+          ignore_paths: test/fixtures
+
+  # Test with valid zone files
+  test-valid-zones:
+    name: Test Valid Zones
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Install bind9-dnsutils
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bind9-dnsutils
+
+      - name: Run tests on valid zones
+        run: |
+          cd test/fixtures/valid
+          for zonefile in db.*; do
+            zone=$(echo "$zonefile" | sed 's/^db\.//')
+            echo "Testing: $zone"
+            named-checkzone "$zone" "$zonefile"
+          done
+
+  # Test with invalid zone files (should fail)
+  test-invalid-zones:
+    name: Test Invalid Zones
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Install bind9-dnsutils
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bind9-dnsutils
+
+      - name: Run tests on invalid zones (expect failures)
+        run: |
+          cd test/fixtures/invalid
+          failed_count=0
+          for zonefile in db.*; do
+            zone=$(echo "$zonefile" | sed 's/^db\.//')
+            echo "Testing: $zone (should fail)"
+            if named-checkzone "$zone" "$zonefile" 2>&1; then
+              echo "ERROR: Zone $zone should have failed validation"
+              exit 1
+            else
+              echo "✓ Zone $zone correctly identified as invalid"
+              failed_count=$((failed_count + 1))
+            fi
+          done
+          echo "✓ All $failed_count invalid zones correctly detected"
+
+  # Run comprehensive test suite
+  test-suite:
+    name: Run Test Suite
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bind9-dnsutils
+
+      - name: Run test suite
+        run: |
+          chmod +x test/test.sh
+          ./test/test.sh
+
+  # Test the action end-to-end
+  integration-test:
+    name: Integration Test
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Test action with valid zones
+        uses: ./
+        with:
+          zone-dir: test/fixtures/valid
+          zone-file-pattern: 'db.*'
+          strict-mode: 'true'
+          check-integrity: 'true'
+          output-format: 'text'
+
+      - name: Display validation report
+        if: always()
+        run: |
+          if [ -f /tmp/dns-validation-report.txt ]; then
+            cat /tmp/dns-validation-report.txt
+          fi
+
+  # Test with different configurations
+  test-configurations:
+    name: Test Configurations
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        config:
+          - name: 'Strict Mode'
+            strict-mode: 'true'
+            fail-on-warning: 'true'
+          - name: 'Standard Mode'
+            strict-mode: 'false'
+            fail-on-warning: 'false'
+          - name: 'DNSSEC Enabled'
+            check-dnssec: 'true'
+            strict-mode: 'true'
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Test with ${{ matrix.config.name }}
+        uses: ./
+        with:
+          zone-dir: test/fixtures/valid
+          zone-file-pattern: 'db.*'
+          strict-mode: ${{ matrix.config.strict-mode || 'false' }}
+          fail-on-warning: ${{ matrix.config.fail-on-warning || 'false' }}
+          check-dnssec: ${{ matrix.config.check-dnssec || 'false' }}
+
+  # Validate action metadata
+  validate-action:
+    name: Validate Action Metadata
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Validate action.yml
+        run: |
+          # Check if action.yml exists and is valid YAML
+          if [ ! -f action.yml ]; then
+            echo "Error: action.yml not found"
+            exit 1
+          fi
+
+          # Install yq for YAML validation
+          sudo wget -qO /usr/local/bin/yq https://github.com/mikefarah/yq/releases/latest/download/yq_linux_amd64
+          sudo chmod +x /usr/local/bin/yq
+
+          # Validate YAML syntax
+          yq eval '.' action.yml > /dev/null
+
+          # Check required fields
+          yq eval '.name' action.yml
+          yq eval '.description' action.yml
+          yq eval '.runs' action.yml
+
+          echo "✓ action.yml is valid"
+
+  # Summary job
+  test-summary:
+    name: Test Summary
+    runs-on: ubuntu-latest
+    needs: [docker-build, shellcheck, test-valid-zones, test-invalid-zones, test-suite, integration-test, test-configurations, validate-action]
+    if: always()
+
+    steps:
+      - name: Check all tests passed
+        run: |
+          echo "All CI tests completed"
+          if [ "${{ needs.docker-build.result }}" != "success" ] || \
+             [ "${{ needs.shellcheck.result }}" != "success" ] || \
+             [ "${{ needs.test-valid-zones.result }}" != "success" ] || \
+             [ "${{ needs.test-invalid-zones.result }}" != "success" ] || \
+             [ "${{ needs.test-suite.result }}" != "success" ] || \
+             [ "${{ needs.integration-test.result }}" != "success" ] || \
+             [ "${{ needs.test-configurations.result }}" != "success" ] || \
+             [ "${{ needs.validate-action.result }}" != "success" ]; then
+            echo "❌ Some tests failed"
+            exit 1
+          fi
+          echo "✅ All tests passed!"

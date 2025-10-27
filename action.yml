@@ -1,9 +1,118 @@
-name: 'Named-Checkzone'
+name: 'Named-Checkzone RFC Validator'
 author: 'Gustavo Ramos'
-description: 'Checks the syntax and integrity of ISC BIND/named zone files'
+description: 'Comprehensive DNS zone file validation with RFC compliance checking using ISC BIND tools'
+
+inputs:
+  zone-file-pattern:
+    description: 'File pattern to match zone files (default: db.*)'
+    required: false
+    default: 'db.*'
+
+  zone-dir:
+    description: 'Directory to search for zone files (default: current directory)'
+    required: false
+    default: '.'
+
+  strict-mode:
+    description: 'Enable strict RFC compliance mode (treats warnings as errors)'
+    required: false
+    default: 'false'
+
+  check-dnssec:
+    description: 'Enable DNSSEC validation checks'
+    required: false
+    default: 'false'
+
+  check-integrity:
+    description: 'Enable deep integrity checks'
+    required: false
+    default: 'true'
+
+  min-nameservers:
+    description: 'Minimum number of NS records required (RFC 1912 recommends 2+)'
+    required: false
+    default: '2'
+
+  max-ttl:
+    description: 'Maximum TTL value in seconds (0 = no limit)'
+    required: false
+    default: '86400'
+
+  min-ttl:
+    description: 'Minimum TTL value in seconds (RFC 2308 recommends 300+)'
+    required: false
+    default: '300'
+
+  fail-on-warning:
+    description: 'Fail the action if warnings are found'
+    required: false
+    default: 'false'
+
+  output-format:
+    description: 'Output format: text, json, or sarif'
+    required: false
+    default: 'text'
+
+  check-glue:
+    description: 'Validate glue records for delegations'
+    required: false
+    default: 'true'
+
+  check-mx:
+    description: 'Validate MX record targets'
+    required: false
+    default: 'true'
+
+  check-spf:
+    description: 'Validate SPF, DKIM, and DMARC records'
+    required: false
+    default: 'true'
+
+  check-caa:
+    description: 'Validate CAA records'
+    required: false
+    default: 'true'
+
+  allow-underscores:
+    description: 'Allow underscores in domain names (for _dmarc, _domainkey, etc.)'
+    required: false
+    default: 'true'
+
+  check-reverse:
+    description: 'Enable validation for reverse DNS zones'
+    required: false
+    default: 'true'
+
+  max-cname-chain:
+    description: 'Maximum CNAME chain length (RFC 1034 recommends limiting)'
+    required: false
+    default: '16'
+
+  validate-soa:
+    description: 'Validate SOA record parameters against RFC 1912 recommendations'
+    required: false
+    default: 'true'
+
+outputs:
+  validation-result:
+    description: 'Overall validation result: success, warning, or failure'
+
+  zones-checked:
+    description: 'Number of zones validated'
+
+  errors-found:
+    description: 'Number of errors found'
+
+  warnings-found:
+    description: 'Number of warnings found'
+
+  report-file:
+    description: 'Path to detailed validation report'
+
 runs:
   using: 'docker'
   image: 'Dockerfile'
+
 branding:
-  icon: 'code'
-  color: 'red'
+  icon: 'check-circle'
+  color: 'blue'
